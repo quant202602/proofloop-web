@@ -38,6 +38,9 @@
 
   const state = {
     health: null,
+    // 'checking' | 'ready' | 'waking' | 'unreachable': state of the API connection.
+    server: 'checking',
+    submitWakeNotice: null,
     jobs: [],
     jobsTotal: 0,
     jobId: null,
@@ -191,6 +194,23 @@
   function apiPath(path) {
     return /^https?:\/\//i.test(path) ? path : `${API_BASE}${path}`;
   }
+  // Render Free instances sleep after 15 minutes with no requests. The next
+  // request wakes the instance in about a minute. While it wakes, Render can
+  // answer 502/503/504 without CORS headers, so a cross-origin fetch fails
+  // with a network error. Retry safe (GET) requests until the server answers.
+  const WAKE_DELAYS_MS = [2000, 3000, 4000, 5000, 6000, 8000, 10000, 10000, 12000, 15000, 15000, 15000];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let wakePromise = null;
+  function isWakeError(err) {
+    return Boolean(err && err.waking);
+  }
+  function noteWakeError(error) {
+    // A request failed like a sleeping server. Check the server in the
+    // background and show the wake-up banner if it is starting.
+    if (state.server !== 'ready' || wakePromise || !isWakeError(error)) return;
+    markWaking();
+    connectServer();
+  }
   async function api(path, options = {}) {
     // Send Content-Type only with a body. A plain GET is then a simple
     // cross-origin request, so the browser skips a preflight round trip.
@@ -202,7 +222,11 @@
     try {
       res = await fetch(apiPath(path), opts);
     } catch (_) {
-      throw new Error(t('api.unreachable'));
+      const error = new Error(t('api.unreachable'));
+      error.network = true;
+      error.waking = true;
+      noteWakeError(error);
+      throw error;
     }
     let body = null;
     try { body = await res.json(); } catch (_) { body = null; }
@@ -214,9 +238,28 @@
       else if (body && body.message) message = body.message;
       const error = new Error(message);
       error.status = res.status;
+      // A gateway error page with no JSON body (Render's wake-up 502) means
+      // the server is not up yet. A JSON error from the app (for example a
+      // 502 from the answer writer) is a normal request error.
+      if ([502, 503, 504].includes(res.status) && !body) error.waking = true;
+      noteWakeError(error);
       throw error;
     }
     return body;
+  }
+  async function getWithWake(path, onRetry) {
+    let lastError;
+    for (let attempt = 0; attempt <= WAKE_DELAYS_MS.length; attempt += 1) {
+      try {
+        return await api(path);
+      } catch (err) {
+        lastError = err;
+        if (!isWakeError(err) || attempt === WAKE_DELAYS_MS.length) break;
+        if (onRetry) onRetry();
+        await sleep(WAKE_DELAYS_MS[attempt]);
+      }
+    }
+    throw lastError;
   }
   function closeSidebar() { $('#sidebar')?.classList.remove('open'); }
 
@@ -226,10 +269,11 @@
     const text = $('#mode-text');
     const engine = $('#engine-text');
     if (!dot || !text || !engine) return;
-    if (!state.health) {
-      dot.className = 'dot';
-      text.textContent = t('health.unreachable');
-      engine.textContent = t(API_BASE ? 'health.checkConnection' : 'health.checkServer');
+    if (state.server === 'checking' || state.server === 'waking' || !state.health) {
+      const waiting = state.server === 'checking' || state.server === 'waking';
+      dot.className = waiting ? 'dot demo' : 'dot';
+      text.textContent = t(waiting ? 'health.waking' : 'health.unreachable');
+      engine.textContent = t(waiting ? 'health.wakingHint' : (API_BASE ? 'health.checkConnection' : 'health.checkServer'));
       return;
     }
     const h = state.health;
@@ -241,6 +285,39 @@
     engine.textContent = h.live_ready
       ? `NVIDIA ${shortModel(h.model)} → ${shortModel(h.fallback_model)} · ${searchLabel}`
       : t('health.offlineHint');
+  }
+
+  function syncStartButton() {
+    const btn = $('#start-btn');
+    if (!btn || btn.dataset.busy === '1') return;
+    btn.disabled = state.server !== 'ready';
+  }
+
+  function renderServerBanner() {
+    const el = $('#server-banner');
+    if (!el) return;
+    if (state.server === 'ready' || state.server === 'checking') {
+      el.className = 'server-banner';
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
+    if (state.server === 'waking') {
+      el.className = 'server-banner waking';
+      el.innerHTML = `<span class="server-dot" aria-hidden="true"></span><span class="server-text">${esc(t('server.waking'))}</span>`;
+      return;
+    }
+    el.className = 'server-banner unreachable';
+    el.innerHTML = `<span class="server-text">${esc(t('server.unreachable'))}</span><button type="button" class="btn btn-small btn-secondary" id="server-retry-btn">${esc(t('server.retry'))}</button>`;
+    const retry = $('#server-retry-btn', el);
+    if (retry) retry.addEventListener('click', () => { markWaking(); connectServer(); });
+  }
+
+  function renderServerState() {
+    renderHealth();
+    renderServerBanner();
+    syncStartButton();
   }
 
   function updateModeOptions() {
@@ -1260,6 +1337,67 @@
     } catch (_) { /* The sidebar just keeps its current list. */ }
   }
 
+  function markWaking() {
+    if (state.server === 'waking') return;
+    state.server = 'waking';
+    renderServerState();
+  }
+
+  // Load health and the saved jobs. When the free server is asleep, retry for
+  // about two minutes and show the wake-up banner. Safe to call more than
+  // once: a running attempt is shared.
+  async function connectServer() {
+    if (wakePromise) return wakePromise;
+    wakePromise = (async () => {
+      try {
+        const health = await getWithWake('/api/health', markWaking);
+        state.health = health;
+        updateModeOptions();
+        applyAutoDefaults();
+        try {
+          setJobs(await getWithWake('/api/jobs', markWaking));
+        } catch (err) {
+          if (isWakeError(err)) throw err;
+          /* The server answered, but the job list failed. Keep the current list. */
+        }
+        state.server = 'ready';
+        renderServerState();
+        renderSidebar();
+        const notice = state.submitWakeNotice;
+        state.submitWakeNotice = null;
+        if (notice) {
+          // The POST may have reached the server before the reply was lost.
+          // If a new job with the same question exists, open it instead of
+          // asking for a second submit.
+          const created = state.jobs.find((job) => !notice.knownJobIds.has(job.id) && job.question === notice.question);
+          if (created && created.latest_run_id) {
+            hideFormError();
+            fillRequestForm({ question: '', background: '', constraints: '', exclusions: '', success_criteria: '' });
+            state.docs = [];
+            state.priorContext = null;
+            renderDocChips();
+            toast(t('server.submittedAfterWake'));
+            await openRun(created.latest_run_id, 'room');
+            return true;
+          }
+          hideFormError();
+          toast(t('server.readyToast'));
+        }
+        if (state.tab === 'request' && !state.data) renderRequestSummary();
+        return true;
+      } catch (_) {
+        state.health = null;
+        state.server = 'unreachable';
+        if (state.submitWakeNotice) showFormError(t('server.unreachable'));
+        renderServerState();
+        return false;
+      } finally {
+        wakePromise = null;
+      }
+    })();
+    return wakePromise;
+  }
+
   function isActiveJob(job) {
     return job.status === 'running' || job.status === 'queued'
       || ['running', 'queued'].includes((job.latest_run || {}).status);
@@ -1443,6 +1581,9 @@
     const label = $('.btn-label', btn);
     if (btn.disabled) return;
     btn.disabled = true;
+    btn.dataset.busy = '1';
+    state.submitWakeNotice = null;
+    const knownJobIds = new Set(state.jobs.map((job) => job.id));
     label.textContent = t('form.starting');
     const payload = {
       question,
@@ -1463,8 +1604,9 @@
       state.docs = [];
       state.priorContext = null;
       renderDocChips();
-      btn.disabled = false;
+      delete btn.dataset.busy;
       label.textContent = t('request.start');
+      syncStartButton();
       const modeName = res.mode === 'live' ? t('sidebar.modeLive') : t('sidebar.modeDemo');
       toast(autoOn
         ? t('form.toastAuto', { mode: modeName, limit: timeLimit })
@@ -1472,9 +1614,15 @@
       await refreshJobs();
       await openRun(res.run_id, 'room');
     } catch (err) {
-      showFormError(err.message || t('form.startError'));
-      btn.disabled = false;
+      if (isWakeError(err)) {
+        state.submitWakeNotice = { question, knownJobIds };
+        showFormError(t('server.submitWake'));
+      } else {
+        showFormError(err.message || t('form.startError'));
+      }
+      delete btn.dataset.busy;
       label.textContent = t('request.start');
+      syncStartButton();
     }
   }
 
@@ -1483,7 +1631,7 @@
     if (lang === I18N.lang) return;
     I18N.set(lang);
     I18N.apply(document);
-    renderHealth();
+    renderServerState();
     updateModeOptions();
     renderDocChips();
     renderSidebar();
@@ -1545,23 +1693,13 @@
     bindStaticEvents();
     const docsLink = $('#api-docs-link');
     if (docsLink) docsLink.href = apiPath('/docs');
-    try { state.health = await api('/api/health'); } catch (_) { state.health = null; }
-    renderHealth();
-    updateModeOptions();
-    applyAutoDefaults();
-    try {
-      setJobs(await api('/api/jobs'));
-    } catch (_) {
-      state.jobs = [];
-      state.jobsTotal = 0;
-    }
-    renderSidebar();
     // Always start on the request tab after a load or refresh. Saved jobs stay
     // in the sidebar, and the resume card opens the latest run on demand.
     state.tab = 'request';
     renderHeader();
     renderStepper();
     renderRequestScreen();
+    renderServerState();
     window.addEventListener('pageshow', (event) => {
       if (event.persisted || IS_WECHAT) returnToRequestTab();
     });
@@ -1570,6 +1708,9 @@
         if (document.visibilityState === 'visible') returnToRequestTab();
       });
     }
+    // Load health and saved jobs. If the free server is asleep, the banner
+    // shows the wake-up and the page retries until the server answers.
+    await connectServer();
   }
 
   document.addEventListener('DOMContentLoaded', init);
