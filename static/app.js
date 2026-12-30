@@ -192,7 +192,12 @@
     return /^https?:\/\//i.test(path) ? path : `${API_BASE}${path}`;
   }
   async function api(path, options = {}) {
-    const opts = { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } };
+    // Send Content-Type only with a body. A plain GET is then a simple
+    // cross-origin request, so the browser skips a preflight round trip.
+    const opts = {
+      ...options,
+      headers: { ...(options.body != null ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) },
+    };
     let res;
     try {
       res = await fetch(apiPath(path), opts);
@@ -224,7 +229,7 @@
     if (!state.health) {
       dot.className = 'dot';
       text.textContent = t('health.unreachable');
-      engine.textContent = t('health.checkServer');
+      engine.textContent = t(API_BASE ? 'health.checkConnection' : 'health.checkServer');
       return;
     }
     const h = state.health;
