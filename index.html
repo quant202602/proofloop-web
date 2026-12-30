@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Empty on the Render app (same-origin API). The GitHub Pages copy sets the Render API URL. -->
+  <meta name="proofloop-api-base" content="https://proofloop-app.onrender.com">
+  <meta name="description" content="ProofLoop — 证据优先的 AI 研究与决策验证工具">
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>ProofLoop — 证据优先的研究与决策验证</title>
+  <link rel="stylesheet" href="./static/styles.css?v=4">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="研究工作区" data-i18n-aria="sidebar.aria">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">PL</div>
+        <div>
+          <div class="brand-name">ProofLoop</div>
+          <div class="brand-tag" data-i18n="brand.tag">证据优先的研究</div>
+        </div>
+      </div>
+      <div class="lang-switch" role="group" aria-label="界面语言" data-i18n-aria="lang.label">
+        <button type="button" class="lang-btn active" data-lang="zh" aria-pressed="true" title="切换到中文" data-i18n-title="lang.zh">中文</button>
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="false" title="Switch to English" data-i18n-title="lang.en">English</button>
+      </div>
+      <button class="btn btn-sidebar btn-block" id="new-research-btn" type="button" data-i18n="nav.newResearch">+ 新建研究</button>
+      <div class="sidebar-head">
+        <div class="sidebar-label" data-i18n="sidebar.jobs">研究任务</div>
+        <button type="button" class="sidebar-clear" id="clear-history-btn" data-i18n="sidebar.clearAll" data-i18n-title="sidebar.clearAllTitle" data-i18n-aria="sidebar.clearAllAria" aria-label="删除全部研究历史" title="删除全部研究历史" hidden>清空全部</button>
+      </div>
+      <div class="job-list" id="job-list"></div>
+      <div class="sidebar-footer">
+        <div class="mode-line"><span class="dot" id="mode-dot"></span><span id="mode-text">加载中…</span></div>
+        <div class="micro" id="engine-text"></div>
+        <a class="micro link-light" id="api-docs-link" href="/docs" target="_blank" rel="noopener" data-i18n="sidebar.apiDocs">API 文档 ↗</a>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button class="btn btn-ghost mobile-menu" id="menu-toggle" type="button" aria-label="任务列表" data-i18n-aria="topbar.menu" data-i18n="topbar.menu">任务列表</button>
+          <div class="eyebrow" id="eyebrow">决策验证工作区</div>
+          <h1 id="page-title">开始一个研究周期</h1>
+          <p class="subtitle" id="page-subtitle">把问题变成可检验的研究规格，让独立智能体搜索、质疑并审核证据。</p>
+        </div>
+        <div class="topbar-meta" id="topbar-meta"></div>
+      </header>
+
+      <nav class="stepper" id="stepper" aria-label="研究工作流" data-i18n-aria="stepper.aria" hidden>
+        <button class="step" data-tab="request" type="button"><span class="step-num">1</span><span class="step-label" data-i18n="stepper.request">研究请求</span></button>
+        <button class="step" data-tab="room" type="button"><span class="step-num">2</span><span class="step-label" data-i18n="stepper.room">研究现场</span></button>
+        <button class="step" data-tab="audit" type="button"><span class="step-num">3</span><span class="step-label" data-i18n="stepper.audit">证据审核</span></button>
+        <button class="step" data-tab="review" type="button"><span class="step-num">4</span><span class="step-label" data-i18n="stepper.review">批判性审查</span></button>
+        <button class="step" data-tab="evolution" type="button"><span class="step-num">5</span><span class="step-label" data-i18n="stepper.evolution">请求演化</span></button>
+      </nav>
+
+      <div class="banner" id="demo-banner" hidden></div>
+      <div class="context-banner" id="context-banner" hidden></div>
+
+      <section class="screen" id="screen-request">
+        <div class="request-grid">
+          <form class="card form-card" id="request-form" novalidate>
+            <div class="card-head">
+              <div>
+                <div class="eyebrow" data-i18n="request.eyebrow">第 1 步 · 研究请求</div>
+                <h2 data-i18n="request.title">你需要决定什么？</h2>
+              </div>
+              <button type="button" class="btn btn-small btn-secondary" id="example-btn" data-i18n="request.useExample">填入示例</button>
+            </div>
+
+            <label class="field">
+              <span class="field-label"><span data-i18n="request.question">研究问题</span> <span class="req">*</span></span>
+              <textarea id="question" name="question" rows="4" required placeholder="例如：为面向海外销售的中国制造商寻找一个小型软件产品机会。" data-i18n-placeholder="request.questionPh"></textarea>
+            </label>
+
+            <div class="field-grid">
+              <label class="field">
+                <span class="field-label"><span data-i18n="request.background">背景 / 已有情况</span> <span class="hint" data-i18n="common.optional">可选</span></span>
+                <textarea id="background" name="background" rows="3" placeholder="我们已经知道什么？买家是谁？为什么是现在？" data-i18n-placeholder="request.backgroundPh"></textarea>
+              </label>
+              <label class="field">
+                <span class="field-label"><span data-i18n="request.constraints">限制条件</span> <span class="hint" data-i18n="common.optional">可选</span></span>
+                <textarea id="constraints" name="constraints" rows="3" placeholder="预算、地区、团队规模、时间安排…" data-i18n-placeholder="request.constraintsPh"></textarea>
+              </label>
+              <label class="field">
+                <span class="field-label"><span data-i18n="request.exclusions">排除项</span> <span class="hint" data-i18n="common.optional">可选</span></span>
+                <textarea id="exclusions" name="exclusions" rows="3" placeholder="不纳入考虑的分类或选项…" data-i18n-placeholder="request.exclusionsPh"></textarea>
+              </label>
+              <label class="field">
+                <span class="field-label"><span data-i18n="request.success">成功标准</span> <span class="hint" data-i18n="common.optional">可选</span></span>
+                <textarea id="success_criteria" name="success_criteria" rows="3" placeholder="答案达到什么程度，你就可以据此行动？" data-i18n-placeholder="request.successPh"></textarea>
+              </label>
+            </div>
+
+            <div class="field">
+              <span class="field-label"><span data-i18n="request.notes">背景笔记</span> <span class="hint" data-i18n="request.notesHint">.txt、.md、.csv、.json · 最多 5 个文件</span></span>
+              <div class="file-row">
+                <label class="btn btn-small btn-secondary file-btn"><span data-i18n="request.attach">添加笔记</span><input id="doc-input" type="file" multiple accept=".txt,.md,.csv,.json,text/plain,text/markdown" hidden></label>
+                <div id="doc-chips" class="chips"></div>
+              </div>
+            </div>
+
+            <div class="auto-row">
+              <label class="check-field" for="auto_continue">
+                <input type="checkbox" id="auto_continue" name="auto_continue" checked>
+                <span><strong data-i18n="request.autoTitle">自动继续，直到达成目标或不再进步</strong><span class="small muted" data-i18n="request.autoDesc">每个周期后，独立的运行评估器会和之前的周期比较。新周期没有进步时，自动继续会停止并展示目前最佳结果。到达时间上限时也会停止。</span></span>
+              </label>
+              <label class="field auto-limit">
+                <span class="field-label" data-i18n="request.timeLimit">时间上限（分钟）</span>
+                <input type="number" id="time_limit_minutes" name="time_limit_minutes" min="1" max="120" step="1" value="15" inputmode="numeric">
+              </label>
+            </div>
+
+            <div class="form-footer">
+              <label class="field field-inline">
+                <span class="field-label" data-i18n="request.mode">模式</span>
+                <select id="mode" name="mode">
+                  <option value="auto" data-i18n="request.modeAuto">自动 — 有密钥时用实时模式，否则用演示模式</option>
+                  <option value="live" data-i18n="request.modeLive">实时 — NVIDIA Nemotron → Qwen + Exa + Serper (Google) + Webz.io</option>
+                  <option value="demo" data-i18n="request.modeDemo">演示 — 固定脚本的模拟示例</option>
+                </select>
+              </label>
+              <button class="btn btn-primary btn-start" id="start-btn" type="submit"><span class="btn-label" data-i18n="request.start">开始研究</span><span class="arrow" aria-hidden="true">→</span></button>
+            </div>
+            <p class="form-error" id="form-error" role="alert" hidden></p>
+          </form>
+
+          <aside class="request-aside">
+            <div class="card aside-card">
+              <div class="eyebrow" data-i18n="promise.eyebrow">我们的承诺</div>
+              <h3 data-i18n="promise.title">不只是拿到一个 AI 回答。</h3>
+              <p data-i18n="promise.body">检验答案，找出薄弱点，提出更好的研究问题，再判断是否需要再来一个周期。</p>
+              <ul class="promise-list">
+                <li><strong data-i18n="promise.formalizeTitle">明确问题</strong><span data-i18n="promise.formalizeBody">把请求转成可检验的研究规格。</span></li>
+                <li><strong data-i18n="promise.researchTitle">独立研究</strong><span data-i18n="promise.researchBody">三个独立智能体从不同角度搜索。</span></li>
+                <li><strong data-i18n="promise.challengeTitle">提出质疑</strong><span data-i18n="promise.challengeBody">红队专门寻找竞争对手和反方证据。</span></li>
+                <li><strong data-i18n="promise.auditTitle">审核证据</strong><span data-i18n="promise.auditBody">每条引文都与检索到的来源原文核对。</span></li>
+                <li><strong data-i18n="promise.evolveTitle">迭代问题</strong><span data-i18n="promise.evolveBody">批准更聚焦的请求，并保留每个版本。</span></li>
+              </ul>
+            </div>
+            <div class="card aside-card subtle">
+              <div class="eyebrow" data-i18n="rules.eyebrow">证据规则</div>
+              <p class="aside-strong" data-i18n="rules.strong">事实、推断和假设分开呈现。</p>
+              <p class="small" data-i18n="rules.body">在来源原文中找不到的引文会被标记为无支持证据。缺失的证据绝不用猜测补齐。</p>
+            </div>
+          </aside>
+        </div>
+        <div id="selected-job-summary"></div>
+      </section>
+
+      <section class="screen" id="screen-room" hidden></section>
+      <section class="screen" id="screen-audit" hidden></section>
+      <section class="screen" id="screen-review" hidden></section>
+      <section class="screen" id="screen-evolution" hidden></section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="./static/i18n.js?v=4"></script>
+  <script src="./static/app.js?v=4"></script>
+</body>
+</html>
